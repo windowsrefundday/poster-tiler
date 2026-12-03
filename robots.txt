@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://joelmanuel.me/poster-tiler/sitemap.xml

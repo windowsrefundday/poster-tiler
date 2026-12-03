@@ -3,14 +3,102 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Poster Tiler</title>
+  <title>Poster Tiler: print any poster on Letter or A4 paper (free, in your browser)</title>
+  <meta name="description" content="Split a poster (PNG, JPEG or PDF) into Letter or A4 sheets at full size. Free poster tiler that runs in your browser, no upload. Get one print-ready PDF.">
+  <link rel="canonical" href="https://joelmanuel.me/poster-tiler/">
+  <meta name="theme-color" content="#1b1b1b">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Poster Tiler: print any poster on Letter or A4 paper">
+  <meta property="og:description" content="Free poster tiler. Split a PNG, JPEG or PDF into printable sheets at full size, right in your browser. Nothing is uploaded.">
+  <meta property="og:url" content="https://joelmanuel.me/poster-tiler/">
+  <meta property="og:image" content="https://joelmanuel.me/poster-tiler/done.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://joelmanuel.me/poster-tiler/done.png">
   <link data-trunk rel="rust" data-wasm-opt="z">
+  <link data-trunk rel="copy-file" href="robots.txt">
+  <link data-trunk rel="copy-file" href="sitemap.xml">
+  <link data-trunk rel="copy-file" href="docs/done.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Poster Tiler",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Any (web browser), macOS, Windows, Linux",
+    "description": "Splits a poster (PNG, JPEG or PDF) into Letter or A4 sheets at full size and exports one print-ready PDF. Runs entirely in the browser.",
+    "url": "https://joelmanuel.me/poster-tiler/",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "isAccessibleForFree": true,
+    "codeRepository": "https://github.com/windowsrefundday/poster-tiler"
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      { "@type": "Question", "name": "Is my poster uploaded to a server?",
+        "acceptedAnswer": { "@type": "Answer", "text": "No. Poster Tiler runs entirely in your browser as WebAssembly. Your file never leaves your computer." } },
+      { "@type": "Question", "name": "How do I print the tiled poster at the right size?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Print the PDF at 100% or Actual size. Never choose Fit to page, because it shrinks every sheet and the poster will no longer match." } },
+      { "@type": "Question", "name": "How do I use the fewest sheets of paper?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Set Overlap to 0, or turn on Smart mode and enter the maximum number of sheets. Smart mode tries both paper orientations and scales the poster down only as much as needed." } },
+      { "@type": "Question", "name": "Which files can I use?",
+        "acceptedAnswer": { "@type": "Answer", "text": "PNG, JPEG, and PDF (page 1 only). Export your Canva or design file at the highest quality for the sharpest print." } },
+      { "@type": "Question", "name": "Does it support A4?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Yes. Choose Letter or A4, in portrait or landscape, and set the margin and overlap you need." } }
+    ]
+  }
+  </script>
   <style>
-    html, body { margin: 0; height: 100%; background: #1b1b1b; }
+    html, body { margin: 0; background: #1b1b1b; color: #d6d6d6; font: 16px/1.6 system-ui, sans-serif; }
+    #app { height: 100vh; min-height: 560px; }
     canvas { display: block; width: 100%; height: 100%; }
+    main.about { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+    main.about h1 { font-size: 1.9rem; line-height: 1.25; color: #fff; }
+    main.about h2 { font-size: 1.3rem; margin-top: 2.2rem; color: #fff; }
+    main.about a { color: #6aaeff; }
+    main.about li { margin: .35rem 0; }
   </style>
 </head>
 <body>
-  <canvas id="poster_tiler_canvas"></canvas>
+  <div id="app"><canvas id="poster_tiler_canvas" aria-label="Poster Tiler app"></canvas></div>
+  <noscript><p style="padding:1rem">Poster Tiler needs JavaScript and WebAssembly to run in the browser.</p></noscript>
+  <main class="about">
+    <h1>Poster Tiler: print a big poster on Letter or A4 paper</h1>
+    <p>Poster Tiler splits any poster (PNG, JPEG or PDF, for example a Canva export) into full-size printable sheets and gives you one PDF with a page per sheet. Print it at 100%, trim, and tape the sheets together. It is free, open source, and runs in your browser: your file is never uploaded.</p>
+
+    <h2>How to print a poster on regular paper</h2>
+    <ol>
+      <li>Choose your poster file (PNG, JPEG or PDF).</li>
+      <li>Set the poster width in inches, pick Letter or A4, and choose portrait or landscape.</li>
+      <li>Check the preview. The grid shows every sheet and the total count.</li>
+      <li>Press Make PDF and save the file.</li>
+      <li>Print the PDF at 100% (Actual size), never Fit to page. Each page is labelled Row and Col for assembly.</li>
+    </ol>
+
+    <h2>Features</h2>
+    <ul>
+      <li>Live preview with the sheet grid drawn over your poster.</li>
+      <li>Smart mode: set a maximum number of sheets and it picks the paper orientation and scale that use the least paper.</li>
+      <li>Adjustable margin and overlap, Letter or A4, portrait or landscape.</li>
+      <li>Transparent backgrounds print white.</li>
+      <li>No account, no upload, no watermark.</li>
+    </ul>
+
+    <h2>FAQ</h2>
+    <h3>Is my poster uploaded to a server?</h3>
+    <p>No. It runs entirely in your browser as WebAssembly, so your file never leaves your computer.</p>
+    <h3>How do I print it at the right size?</h3>
+    <p>Print the PDF at 100% or Actual size. Fit to page shrinks every sheet and the poster will no longer line up.</p>
+    <h3>How do I use the fewest sheets of paper?</h3>
+    <p>Set Overlap to 0, or turn on Smart mode and enter the maximum number of sheets. Smart mode tries both paper orientations and scales the poster down only as much as needed.</p>
+    <h3>Which files can I use?</h3>
+    <p>PNG, JPEG, and PDF (page 1 only). Export your Canva or design file at the highest quality for the sharpest print.</p>
+    <h3>Does it support A4?</h3>
+    <p>Yes. Choose Letter or A4, in portrait or landscape, and set the margin and overlap you need.</p>
+
+    <p>Source code and a desktop version: <a href="https://github.com/windowsrefundday/poster-tiler">github.com/windowsrefundday/poster-tiler</a>.</p>
+  </main>
 </body>
 </html>

@@ -1,6 +1,6 @@
 # Poster Tiler
 
-Split a poster (PNG, JPEG or PDF, for example a Canva export) into printable sheets at full size. The output is one PDF with one page per sheet. Print it at 100% / Actual size, trim, and tape the sheets together.
+A free poster tiler: split a poster (PNG, JPEG or PDF, for example a Canva export) into Letter or A4 sheets at full size, so you can print a big poster on a regular home printer. The output is one PDF with one page per sheet. Print it at 100% / Actual size, trim, and tape the sheets together.
 
 Written in Rust with [Rune](https://rune-rs.github.io/) scripting. The layout math lives in `src/tile.rn`. Rust handles the window (native or web) ([egui](https://github.com/emilk/egui)), image and PDF decoding, and PDF output.
 
