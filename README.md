@@ -2,7 +2,7 @@
 
 Split a poster (PNG, JPEG or PDF, for example a Canva export) into printable sheets at full size. The output is one PDF with one page per sheet. Print it at 100% / Actual size, trim, and tape the sheets together.
 
-Written in Rust with [Rune](https://rune-rs.github.io/) scripting. The layout math lives in `src/tile.rn`. Rust handles the window ([egui](https://github.com/emilk/egui)), image and PDF decoding, and PDF output.
+Written in Rust with [Rune](https://rune-rs.github.io/) scripting. The layout math lives in `src/tile.rn`. Rust handles the window (native or web) ([egui](https://github.com/emilk/egui)), image and PDF decoding, and PDF output.
 
 ## Features
 
@@ -22,6 +22,20 @@ Needs a recent stable Rust toolchain.
 ```sh
 cargo run --release
 ```
+
+## Web version
+
+The same code compiles to WebAssembly and runs entirely in the browser. Files never leave your machine.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install trunk   # or: brew install trunk
+trunk serve --release # http://127.0.0.1:8080
+```
+
+`.github/workflows/pages.yml` builds it with `trunk build --release` and deploys to GitHub Pages on every push to `master`. Enable it once under Settings > Pages > Source: GitHub Actions.
+
+In the browser the page freezes briefly while tiling, and Save shows a download link instead of a file dialog.
 
 ## Test
 

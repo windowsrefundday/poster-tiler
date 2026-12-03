@@ -6,8 +6,21 @@ description = "Split a poster (PNG, JPEG or PDF) into full-size printable sheets
 
 [dependencies]
 anyhow = "1.0.105"
-eframe = "0.35.0"
 hayro = "0.9.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 rfd = "0.18.0"
 rune = "0.14.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = "0.35.0"
+pollster = "0.4"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.35.0", default-features = false, features = ["default_fonts", "glow"] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement"] }
+
+[profile.release]
+opt-level = "s"
+lto = true

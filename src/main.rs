@@ -2,8 +2,53 @@ mod pdf;
 mod tiler;
 
 use eframe::egui;
-use std::{path::PathBuf, sync::mpsc};
+use std::{
+    future::Future,
+    path::Path,
+    sync::{Arc, mpsc},
+};
 use tiler::Params;
+
+/// Results from async work (file pick, tiling) back to the UI.
+enum Msg {
+    Picked { name: String, bytes: Arc<Vec<u8>> },
+    Done(String),
+}
+
+/// Native: a worker thread. Web: the browser's single thread.
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn(fut: impl Future<Output = ()> + Send + 'static) {
+    std::thread::spawn(move || pollster::block_on(fut));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn spawn(fut: impl Future<Output = ()> + 'static) {
+    wasm_bindgen_futures::spawn_local(fut);
+}
+
+/// On the web the tiling blocks the page, so let "Working..." paint first.
+async fn let_ui_paint() {
+    #[cfg(target_arch = "wasm32")]
+    gloo_timers::future::TimeoutFuture::new(50).await;
+}
+
+/// Native: save dialog. Web: rfd offers a download link.
+async fn save_pdf(source_name: &str, pdf: &[u8]) -> Result<Option<String>, String> {
+    let stem = Path::new(source_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("poster");
+    let Some(dest) = rfd::AsyncFileDialog::new()
+        .set_file_name(format!("{stem}-tiles.pdf"))
+        .add_filter("PDF", &["pdf"])
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    dest.write(pdf).await.map_err(|e| e.to_string())?;
+    Ok(Some(dest.file_name()))
+}
 
 #[derive(PartialEq, Clone, Copy)]
 enum Paper {
@@ -19,7 +64,7 @@ struct Preview {
 
 struct App {
     preview: Option<Preview>,
-    png: Option<PathBuf>,
+    src: Option<(String, Arc<Vec<u8>>)>,
     poster_w: f64,
     paper: Paper,
     landscape: bool,
@@ -28,7 +73,9 @@ struct App {
     smart: bool,
     sheets: i64,
     status: String,
-    rx: Option<mpsc::Receiver<String>>,
+    busy: bool,
+    tx: mpsc::Sender<Msg>,
+    rx: mpsc::Receiver<Msg>,
 }
 
 impl App {
@@ -48,22 +95,71 @@ impl App {
         }
     }
 
-    fn start(&mut self, png: PathBuf) {
+    fn start(&mut self, ctx: &egui::Context) {
+        let Some((name, bytes)) = self.src.clone() else {
+            return;
+        };
         let params = self.params();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let msg = match tiler::run(&png, &params) {
-                Ok((n, out, note)) => format!(
-                    "Done: {n} sheets -> {}\nPrint at 100% / Actual size.{}",
-                    out.display(),
-                    note.map(|n| format!("\n{n}")).unwrap_or_default()
-                ),
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        spawn(async move {
+            let_ui_paint().await;
+            let msg = match tiler::run(&bytes, &params) {
+                Ok((n, pdf, note)) => match save_pdf(&name, &pdf).await {
+                    Ok(Some(saved)) => format!(
+                        "Done: {n} sheets -> {saved}\nPrint at 100% / Actual size.{}",
+                        note.map(|n| format!("\n{n}")).unwrap_or_default()
+                    ),
+                    Ok(None) => "Not saved.".into(),
+                    Err(e) => format!("Error: {e}"),
+                },
                 Err(e) => format!("Error: {e:#}"),
             };
-            let _ = tx.send(msg);
+            let _ = tx.send(Msg::Done(msg));
+            ctx.request_repaint();
         });
-        self.rx = Some(rx);
+        self.busy = true;
         self.status = "Working...".into();
+    }
+
+    fn load(&mut self, ctx: &egui::Context, name: String, bytes: Arc<Vec<u8>>) {
+        self.preview = match tiler::thumbnail(&bytes) {
+            Ok(img) => Some(Preview {
+                tex: ctx.load_texture(
+                    "poster",
+                    egui::ColorImage::from_rgb(
+                        [img.width() as usize, img.height() as usize],
+                        img.as_raw(),
+                    ),
+                    Default::default(),
+                ),
+                aspect: img.height() as f64 / img.width() as f64,
+                plan: None,
+            }),
+            Err(e) => {
+                self.status = format!("Error: {e:#}");
+                None
+            }
+        };
+        self.src = Some((name, bytes));
+    }
+
+    fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        App {
+            preview: None,
+            src: None,
+            poster_w: 24.0,
+            paper: Paper::Letter,
+            landscape: false,
+            margin: 0.25,
+            overlap: 0.5,
+            smart: false,
+            sheets: 9,
+            status: String::new(),
+            busy: false,
+            tx,
+            rx,
+        }
     }
 }
 
@@ -155,51 +251,39 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if let Some(rx) = &self.rx {
-            if let Ok(msg) = rx.try_recv() {
-                self.status = msg;
-                self.rx = None;
-            } else {
-                ui.request_repaint();
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                Msg::Picked { name, bytes } => self.load(ui.ctx(), name, bytes),
+                Msg::Done(status) => {
+                    self.status = status;
+                    self.busy = false;
+                }
             }
         }
-        let busy = self.rx.is_some();
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading("Poster Tiler");
             ui.label("Split a PNG into printable sheets at full size.");
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button("Choose PNG or PDF...").clicked() {
-                    if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Image", &["png", "jpg", "jpeg", "pdf"])
-                        .pick_file()
-                    {
-                        self.preview = match tiler::thumbnail(&p) {
-                            Ok(img) => Some(Preview {
-                                tex: ui.ctx().load_texture(
-                                    "poster",
-                                    egui::ColorImage::from_rgb(
-                                        [img.width() as usize, img.height() as usize],
-                                        img.as_raw(),
-                                    ),
-                                    Default::default(),
-                                ),
-                                aspect: img.height() as f64 / img.width() as f64,
-                                plan: None,
-                            }),
-                            Err(e) => {
-                                self.status = format!("Error: {e:#}");
-                                None
-                            }
+                    let (tx, ctx) = (self.tx.clone(), ui.ctx().clone());
+                    spawn(async move {
+                        let Some(f) = rfd::AsyncFileDialog::new()
+                            .add_filter("Image", &["png", "jpg", "jpeg", "pdf"])
+                            .pick_file()
+                            .await
+                        else {
+                            return;
                         };
-                        self.png = Some(p);
-                    }
+                        let bytes = Arc::new(f.read().await);
+                        let _ = tx.send(Msg::Picked {
+                            name: f.file_name(),
+                            bytes,
+                        });
+                        ctx.request_repaint();
+                    });
                 }
-                ui.label(
-                    self.png
-                        .as_ref()
-                        .map_or("no file".into(), |p| p.display().to_string()),
-                );
+                ui.label(self.src.as_ref().map_or("no file", |(n, _)| n));
             });
             ui.add_space(8.0);
             egui::Grid::new("opts")
@@ -248,14 +332,11 @@ impl eframe::App for App {
                 });
             ui.add_space(8.0);
             self.show_preview(ui);
-            let png = self.png.clone();
             if ui
-                .add_enabled(png.is_some() && !busy, egui::Button::new("Make PDF"))
+                .add_enabled(self.src.is_some() && !self.busy, egui::Button::new("Make PDF"))
                 .clicked()
             {
-                if let Some(p) = png {
-                    self.start(p);
-                }
+                self.start(ui.ctx());
             }
             ui.add_space(6.0);
             ui.label(&self.status);
@@ -263,28 +344,31 @@ impl eframe::App for App {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([520.0, 700.0]),
         ..Default::default()
     };
-    eframe::run_native(
-        "Poster Tiler",
-        opts,
-        Box::new(|_| {
-            Ok(Box::new(App {
-                preview: None,
-                png: None,
-                poster_w: 24.0,
-                paper: Paper::Letter,
-                landscape: false,
-                margin: 0.25,
-                overlap: 0.5,
-                smart: false,
-                sheets: 9,
-                status: String::new(),
-                rx: None,
-            }))
-        }),
-    )
+    eframe::run_native("Poster Tiler", opts, Box::new(|_| Ok(Box::new(App::new()))))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use eframe::wasm_bindgen::JsCast as _;
+    wasm_bindgen_futures::spawn_local(async {
+        let canvas = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("poster_tiler_canvas"))
+            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+            .expect("index.html needs <canvas id=\"poster_tiler_canvas\">");
+        eframe::WebRunner::new()
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(|_| Ok(Box::new(App::new()))),
+            )
+            .await
+            .expect("failed to start eframe");
+    });
 }

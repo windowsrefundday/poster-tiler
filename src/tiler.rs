@@ -3,7 +3,7 @@ use crate::pdf;
 use anyhow::{Context as _, Result, bail};
 use image::{ImageEncoder, RgbImage, codecs::jpeg::JpegEncoder, imageops};
 use rune::{Context, Diagnostics, Source, Sources, Vm};
-use std::{path::Path, sync::Arc};
+use std::sync::Arc;
 
 const SCRIPT: &str = include_str!("tile.rn");
 
@@ -118,12 +118,12 @@ fn flatten(img: image::RgbaImage) -> RgbImage {
 
 /// Rasterize page 1 of a PDF so the poster is ~300 DPI at `poster_w_in`.
 /// Returns the image and the PDF's page count.
-fn render_pdf(path: &Path, poster_w_in: f64) -> Result<(RgbImage, usize)> {
+fn render_pdf(bytes: &[u8], poster_w_in: f64) -> Result<(RgbImage, usize)> {
     use hayro::{
         PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
         hayro_syntax::Pdf, vello_cpu::color::palette::css::WHITE,
     };
-    let pdf = Pdf::new(std::fs::read(path).context("cannot read PDF")?)
+    let pdf = Pdf::new(bytes.to_vec())
         .map_err(|e| anyhow::anyhow!("bad PDF: {e:?}"))?;
     let pages = pdf.pages();
     let page = pages.first().context("PDF has no pages")?;
@@ -154,35 +154,34 @@ fn render_pdf(path: &Path, poster_w_in: f64) -> Result<(RgbImage, usize)> {
 }
 
 /// Small RGB preview of the poster (PDF: page 1).
-pub fn thumbnail(path: &Path) -> Result<RgbImage> {
-    if is_pdf(path) {
-        return Ok(render_pdf(path, 2.0)?.0);
+pub fn thumbnail(bytes: &[u8]) -> Result<RgbImage> {
+    if is_pdf(bytes) {
+        return Ok(render_pdf(bytes, 2.0)?.0);
     }
     Ok(flatten(
-        image::open(path)
+        image::load_from_memory(bytes)
             .context("cannot open image")?
             .thumbnail(800, 800)
             .to_rgba8(),
     ))
 }
 
-fn is_pdf(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+fn is_pdf(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"%PDF")
 }
 
-/// Returns (sheet count, output path, optional note).
-pub fn run(png: &Path, p: &Params) -> Result<(usize, std::path::PathBuf, Option<String>)> {
+/// Returns (sheet count, PDF bytes, optional note).
+pub fn run(src: &[u8], p: &Params) -> Result<(usize, Vec<u8>, Option<String>)> {
     p.validate()?;
-    let (img, mut note) = if is_pdf(png) {
-        let (img, n) = render_pdf(png, p.poster_w_in)?;
+    let (img, mut note) = if is_pdf(src) {
+        let (img, n) = render_pdf(src, p.poster_w_in)?;
         (
             img,
             (n > 1).then(|| format!("PDF has {n} pages; only page 1 used.")),
         )
     } else {
         (
-            flatten(image::open(png).context("cannot open image")?.to_rgba8()),
+            flatten(image::load_from_memory(src).context("cannot open image")?.to_rgba8()),
             None,
         )
     };
@@ -244,10 +243,7 @@ pub fn run(png: &Path, p: &Params) -> Result<(usize, std::path::PathBuf, Option<
         (p.paper_w_in as f32 * 72.0, p.paper_h_in as f32 * 72.0),
         &pages,
     );
-    let stem = png.file_stem().and_then(|s| s.to_str()).unwrap_or("poster");
-    let out = png.with_file_name(format!("{stem}-tiles.pdf"));
-    std::fs::write(&out, bytes).context("cannot write PDF")?;
-    Ok((pages.len(), out, note))
+    Ok((pages.len(), bytes, note))
 }
 
 #[cfg(test)]
@@ -256,11 +252,9 @@ mod tests {
 
     #[test]
     fn tiles_24in_poster_onto_letter() {
-        let dir = std::env::temp_dir().join("poster-tiler-test");
-        std::fs::create_dir_all(&dir).unwrap();
-        let png = dir.join("p.png");
+        let mut png = Vec::new();
         RgbImage::from_pixel(1200, 1800, image::Rgb([200, 30, 30]))
-            .save(&png)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let p = Params {
             poster_w_in: 24.0,
@@ -273,13 +267,11 @@ mod tests {
         // printable 8x10.5, step 7.5x10; 24in wide -> ceil(23.5/7.5)=4; 36in tall -> ceil(35.5/10)=4
         let (n, out, _) = run(&png, &p).unwrap();
         assert_eq!(n, 16);
-        assert!(std::fs::read(out).unwrap().starts_with(b"%PDF"));
+        assert!(out.starts_with(b"%PDF"));
     }
 
     #[test]
     fn pdf_input_renders_and_tiles() {
-        let dir = std::env::temp_dir().join("poster-tiler-test");
-        std::fs::create_dir_all(&dir).unwrap();
         let mut jpeg = Vec::new();
         JpegEncoder::new_with_quality(&mut jpeg, 95)
             .write_image(
@@ -296,8 +288,7 @@ mod tests {
             rect: (0.0, 0.0, 1728.0, 2592.0),
             label: String::new(),
         };
-        let src = dir.join("in.pdf");
-        std::fs::write(&src, pdf::write((1728.0, 2592.0), &[page])).unwrap();
+        let src = pdf::write((1728.0, 2592.0), &[page]);
 
         let (img, pages) = render_pdf(&src, 24.0).unwrap();
         assert_eq!(pages, 1);
