@@ -1,0 +1,53 @@
+// Tiling plan. All units are inches.
+// Returns one [col, row, x, y, w, h] per sheet: the poster region printed on it.
+// Neighbouring tiles overlap by `overlap` so sheets can be trimmed and glued.
+fn count(total, printable, overlap) {
+    if total <= printable {
+        return 1;
+    }
+    let n = (total - overlap) / (printable - overlap);
+    // guard against float noise (e.g. 3.0000000001 -> 4 sheets)
+    let c = (n - 0.000001).ceil() as i64;
+    if c < 1 { 1 } else { c }
+}
+
+pub fn plan(poster_w, poster_h, paper_w, paper_h, margin, overlap) {
+    let pw = paper_w - 2.0 * margin;
+    let ph = paper_h - 2.0 * margin;
+    let cols = count(poster_w, pw, overlap);
+    let rows = count(poster_h, ph, overlap);
+    let tiles = [];
+    for row in 0..rows {
+        for col in 0..cols {
+            let x = (col as f64) * (pw - overlap);
+            let y = (row as f64) * (ph - overlap);
+            tiles.push([col as f64, row as f64, x, y, pw, ph]);
+        }
+    }
+    tiles
+}
+
+// Smart mode: largest poster width (<= want_w) that fits on max_sheets sheets.
+// Tries both paper orientations and every cols x rows grid with cols*rows <= max_sheets.
+// Returns [width, flipped] where flipped = 1.0 means the paper is turned 90 degrees.
+pub fn fit(aspect, paper_w, paper_h, margin, overlap, max_sheets, want_w) {
+    let best_w = 0.0;
+    let best_flip = 0.0;
+    for flip in 0..2 {
+        let a = if flip == 0 { paper_w } else { paper_h };
+        let b = if flip == 0 { paper_h } else { paper_w };
+        let pw = a - 2.0 * margin;
+        let ph = b - 2.0 * margin;
+        for c in 1..(max_sheets + 1) {
+            let r = max_sheets / c;
+            let by_w = (c as f64) * pw - ((c - 1) as f64) * overlap;
+            let by_h = ((r as f64) * ph - ((r - 1) as f64) * overlap) / aspect;
+            let w = if by_w < by_h { by_w } else { by_h };
+            if w > best_w + 0.000001 {
+                best_w = w;
+                best_flip = flip as f64;
+            }
+        }
+    }
+    [if best_w < want_w { best_w } else { want_w }, best_flip]
+}
