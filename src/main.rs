@@ -207,7 +207,7 @@ impl App {
                 ""
             },
         ));
-        let avail = egui::vec2(ui.available_width(), 300.0);
+        let avail = egui::vec2(ui.available_width(), (ui.available_height() - 12.0).max(100.0));
         let fit = (avail.x / 1.0).min(avail.y / pv.aspect as f32);
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(fit, fit * pv.aspect as f32),
@@ -260,9 +260,13 @@ impl eframe::App for App {
                 }
             }
         }
-        egui::CentralPanel::default().show(ui, |ui| {
+        egui::Panel::left("controls").default_size(340.0).show(ui, |ui| {
             ui.heading("Poster Tiler");
-            ui.label("Split a PNG into printable sheets at full size.");
+            ui.label("Split a PNG, JPEG or PDF into printable sheets at full size.");
+            ui.hyperlink_to(
+                "github.com/windowsrefundday/poster-tiler",
+                "https://github.com/windowsrefundday/poster-tiler",
+            );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button("Choose PNG or PDF...").clicked() {
@@ -331,7 +335,6 @@ impl eframe::App for App {
                     ui.end_row();
                 });
             ui.add_space(8.0);
-            self.show_preview(ui);
             if ui
                 .add_enabled(self.src.is_some() && !self.busy, egui::Button::new("Make PDF"))
                 .clicked()
@@ -341,13 +344,14 @@ impl eframe::App for App {
             ui.add_space(6.0);
             ui.label(&self.status);
         });
+        egui::CentralPanel::default().show(ui, |ui| self.show_preview(ui));
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([520.0, 700.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([900.0, 700.0]),
         ..Default::default()
     };
     eframe::run_native("Poster Tiler", opts, Box::new(|_| Ok(Box::new(App::new()))))
@@ -366,7 +370,11 @@ fn main() {
             .start(
                 canvas,
                 eframe::WebOptions::default(),
-                Box::new(|_| Ok(Box::new(App::new()))),
+                Box::new(|cc| {
+                    // the page canvas is much larger than the native window
+                    cc.egui_ctx.set_zoom_factor(1.4);
+                    Ok(Box::new(App::new()))
+                }),
             )
             .await
             .expect("failed to start eframe");

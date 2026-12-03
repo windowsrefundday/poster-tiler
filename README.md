@@ -4,6 +4,12 @@ Split a poster (PNG, JPEG or PDF, for example a Canva export) into printable she
 
 Written in Rust with [Rune](https://rune-rs.github.io/) scripting. The layout math lives in `src/tile.rn`. Rust handles the window (native or web) ([egui](https://github.com/emilk/egui)), image and PDF decoding, and PDF output.
 
+**Try it in the browser: https://joelmanuel.me/poster-tiler/**
+
+![Poster Tiler: sheet grid drawn over the poster, 12 sheets](docs/done.png)
+
+![Saving the finished PDF in the browser](docs/saving.png)
+
 ## Features
 
 - Input: PNG, JPEG, or PDF (page 1 is used; PDFs are rendered at about 300 DPI with [hayro](https://crates.io/crates/hayro), no external tools needed).
